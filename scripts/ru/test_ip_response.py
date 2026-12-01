@@ -41,6 +41,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from blocklists import check_controls, parse_domain_rule
+from recent_threats import expire_text, render_reports
+
 FILTER_ID = 987654323
 
 
@@ -156,6 +159,28 @@ def is_blocked(response: dict, kind: int) -> bool:
         and bool(addresses)
         and all(ipaddress.ip_address(value).is_unspecified for value in addresses)
     )
+
+
+def permanent_domain_blocks(text: str, names: set[str]) -> set[str]:
+    """Определяет, какие контрольные имена блокирует основная часть фильтра."""
+    ancestors = set()
+    for name in names:
+        labels = name.split(".")
+        ancestors.update(".".join(labels[index:]) for index in range(len(labels) - 1))
+    rules = []
+    for line in text.splitlines():
+        # Учитываем только правила для проверяемых имён и их родительских зон.
+        # IP и регулярные выражения уже проверяются запросами к тестовому DNS.
+        domain = line.removeprefix("@@").lstrip("|").removesuffix("^").removeprefix("*.")
+        if domain in ancestors:
+            rules.append(parse_domain_rule(line, "adguard"))
+    blocked = set()
+    for name in names:
+        try:
+            check_controls(rules, [name])
+        except ValueError:
+            blocked.add(name)
+    return blocked
 
 
 def api(port: int, path: str, data: dict | None = None):
@@ -343,16 +368,27 @@ def run(args: argparse.Namespace, report: dict) -> None:
     sources = read_networks(root)
     cases, answers = make_cases(sources)
     manifest = json.loads((root / "output/adguard/manifest.json").read_text())
-    report_names = [name for item in manifest.get("recent_reports", []) for name in item["domains"]]
+    reports = manifest.get("recent_reports", [])
+    report_names = [name for item in reports for name in item["domains"]]
+    if report_names:
+        original_text = candidate.read_text(encoding="utf-8")
+        report_text = render_reports(reports)
+        if not original_text.endswith(report_text):
+            raise AssertionError("Временные правила в combined.txt не совпадают с манифестом")
+        permanent_text = original_text.removesuffix(report_text)
+        names = set(report_names) | {f"unlisted-child.{name}" for name in report_names}
+        permanent_blocks = permanent_domain_blocks(permanent_text, names)
+    report_addresses = {1: "1.1.1.1", 28: "2606:4700:4700::1111"}
     for name in report_names:
-        for query_name, expected in [(name, True), ("unlisted-child." + name, False)]:
-            answers[query_name] = ("plain", ["1.1.1.1", "2606:4700:4700::1111"])
-            for kind in (1, 28):
+        child = "unlisted-child." + name
+        for query_name, expected in [(name, True), (child, child in permanent_blocks)]:
+            answers[query_name] = ("plain", list(report_addresses.values()))
+            for kind, address in report_addresses.items():
                 cases.append(
                     {
                         "name": query_name,
                         "kind": kind,
-                        "address": "1.1.1.1" if kind == 1 else "2606:4700:4700::1111",
+                        "address": address,
                         "blocked": expected,
                         "scenario": "regional-report-exact-domain",
                     }
@@ -633,32 +669,43 @@ def run(args: argparse.Namespace, report: dict) -> None:
                     if report_names:
                         from datetime import date
 
-                        from recent_threats import expire_text
-
-                        expiry_day = max(
-                            date.fromisoformat(item["expires_on"])
-                            for item in manifest["recent_reports"]
-                        )
-                        original_text = installed_candidate.read_text()
-                        installed_candidate.write_text(expire_text(original_text, expiry_day))
+                        expiry_day = max(date.fromisoformat(item["expires_on"]) for item in reports)
+                        expired_text = expire_text(original_text, expiry_day)
+                        if expired_text != permanent_text:
+                            raise AssertionError(
+                                "После истечения C2 основная часть фильтра изменилась"
+                            )
+                        installed_candidate.write_text(expired_text, encoding="utf-8")
                         api(api_port, "filtering/refresh", {"whitelist": False})
                         report["expiry"] = []
-                        # Эти имена получают от fixture разрешённые адреса: после
-                        # снятия C2-блока их не должен удерживать исчезнувший запрет.
+                        # После снятия временного правила остаются блокировки основной части.
                         for name in report_names:
-                            for kind in (1, 28):
+                            expected = name in permanent_blocks
+                            for kind, address in report_addresses.items():
                                 response = dns_query(dns_port, name, kind)
-                                passed = (
-                                    response["rcode"] == 0
-                                    and bool(response["records"])
-                                    and not is_blocked(response, kind)
+                                blocked = is_blocked(response, kind)
+                                passed = blocked == expected and (
+                                    blocked
+                                    or (
+                                        response["rcode"] == 0
+                                        and any(
+                                            item["type"] == kind and item["value"] == address
+                                            for item in response["records"]
+                                        )
+                                    )
                                 )
                                 report["expiry"].append(
-                                    {"name": name, "kind": kind, "passed": passed}
+                                    {
+                                        "name": name,
+                                        "kind": kind,
+                                        "blocked_by_base": expected,
+                                        "passed": passed,
+                                    }
                                 )
                                 if not passed:
                                     raise AssertionError(
-                                        f"Истёкший C2-домен остаётся заблокированным: {name}"
+                                        f"Неверный DNS-ответ после истечения C2 для {name}: "
+                                        f"ожидалась блокировка={expected}"
                                     )
                         report["expiry_ip"] = []
                         permanent_networks = [

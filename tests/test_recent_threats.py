@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/ru"))
 import recent_threats
+import test_ip_response
 
 
 class RecentThreatsTests(unittest.TestCase):
@@ -71,6 +72,37 @@ class RecentThreatsTests(unittest.TestCase):
         combined = base + recent_threats.render_reports(active)
         self.assertEqual(recent_threats.expire_text(combined, date(2026, 12, 8)), combined)
         self.assertEqual(recent_threats.expire_text(combined, date(2026, 12, 9)), base)
+
+    def test_dns_expiry_checks_keep_permanent_domain_blocks(self):
+        """Постоянное правило блокирует домен и поддомены, точное исключение разрешает одно имя."""
+        base = (
+            "! Title: example\n"
+            "||blocked.example.org^\n"
+            "@@|allowed.blocked.example.org^\n"
+            "||other.example.net^\n"
+            "exact.example.org\n"
+            "|8.8.4.4|\n"
+        )
+        names = {
+            "blocked.example.org",
+            "child.blocked.example.org",
+            "allowed.blocked.example.org",
+            "child.allowed.blocked.example.org",
+            "child.other.example.net",
+            "exact.example.org",
+            "child.exact.example.org",
+            "temporary.example.org",
+        }
+        self.assertEqual(
+            test_ip_response.permanent_domain_blocks(base, names),
+            {
+                "blocked.example.org",
+                "child.blocked.example.org",
+                "child.allowed.blocked.example.org",
+                "child.other.example.net",
+                "exact.example.org",
+            },
+        )
 
     def test_malformed_block_does_not_silently_delete_rest_of_file(self):
         """Оборванный или вложенный блок даёт ошибку вместо потери остального фильтра."""
