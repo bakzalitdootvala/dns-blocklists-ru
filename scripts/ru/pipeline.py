@@ -81,7 +81,7 @@ def github_json(endpoint: str) -> dict:
 
 
 def load_config(root: Path) -> dict:
-    """Читает config/sources.json, проверяет категории, уникальные id, пути и режим IP dns_response."""
+    """Читает источники и проверяет категории, пути, пороги сокращения и режим IP."""
     config = json.loads((root / "config/sources.json").read_text())
     if set(config["categories"]) != CATEGORIES:
         raise ValueError("Набор категорий должен совпадать с согласованными четырьмя")
@@ -95,6 +95,10 @@ def load_config(root: Path) -> dict:
             raise ValueError("Недопустимый путь источника")
         if source["format"] == "ip" and source.get("enforcement") != "dns_response":
             raise ValueError("IP-источник должен проверять DNS-ответы")
+        if "maximum_rule_drop_fraction" in source:
+            limit = source["maximum_rule_drop_fraction"]
+            if source["format"] == "ip" or type(limit) not in (int, float) or not 0 <= limit < 1:
+                raise ValueError(f"Недопустимый порог сокращения источника {source['id']}")
     return config
 
 
@@ -256,6 +260,7 @@ def build(root: Path) -> None:
     current_domains = {}
     sources_report = []
     upstream_ips = set()
+    default_drop_limit = config.get("maximum_rule_drop_fraction", 0.25)
     for source in config["sources"]:
         entry = cached[source["id"]]
         if Path(entry["file"]).name != entry["file"]:
@@ -268,9 +273,8 @@ def build(root: Path) -> None:
         unique_count = len(set(result.rules))
         previous = previous_sources.get(source["id"], {})
         previous_count = previous.get("unique_rules", previous.get("input_rules", 0))
-        if previous_count and unique_count < previous_count * (
-            1 - config.get("maximum_rule_drop_fraction", 0.25)
-        ):
+        drop_limit = source.get("maximum_rule_drop_fraction", default_drop_limit)
+        if previous_count and unique_count < previous_count * (1 - drop_limit):
             raise ValueError(
                 f"Слишком резкое сокращение источника {source['id']}: {previous_count} -> {unique_count}"
             )

@@ -41,6 +41,7 @@
       "path": "output/relay/relay_malware.txt",
       "format": "mullvad",
       "category": "malware",
+      "maximum_rule_drop_fraction": 0.5,
       "minimum_rules": 7,
       "maximum_bytes": 10000000,
       "license": "GPL-3.0"
@@ -63,6 +64,7 @@
       "path": "adblock/tif.txt",
       "format": "adguard",
       "category": "malware",
+      "maximum_rule_drop_fraction": 0.5,
       "minimum_rules": 500000,
       "maximum_bytes": 90000000,
       "license": "GPL-3.0"

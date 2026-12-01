@@ -235,26 +235,53 @@ class BuildIntegrationTests(unittest.TestCase):
                 pipeline.build(root)
             self.assertEqual(out.read_bytes(), original)
 
-    def test_large_unique_rule_drop_preserves_previous_release(self):
-        """Сокращение источника с трёх уникальных правил до одного должно остановить новый выпуск."""
-        with tempfile.TemporaryDirectory() as folder:
-            root = pathlib.Path(folder)
-            self.fixture(root)
-            source = root / ".cache/feeds/test-adblock.txt"
-            lock_path = root / ".cache/feeds/lock.json"
-            lock = json.loads(lock_path.read_text())
-            source.write_text("adblock.example.org\nold1.example.org\nold2.example.org\n")
-            lock["sources"][0]["sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
-            lock_path.write_text(json.dumps(lock))
-            pipeline.build(root)
-            artifact = root / "output/adguard/combined.txt"
-            previous = artifact.read_bytes()
-            source.write_text("adblock.example.org\n")
-            lock["sources"][0]["sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
-            lock_path.write_text(json.dumps(lock))
-            with self.assertRaises(ValueError):
-                pipeline.build(root)
-            self.assertEqual(artifact.read_bytes(), previous)
+    def test_rule_drop_limit_applies_to_each_domain_source(self):
+        """Принять ровно 50% для одного источника и сохранить фильтр при превышении порога."""
+        for category, previous_count, accepted in [
+            ("malware", 2, True),
+            ("malware", 3, False),
+            ("adblock", 2, False),
+        ]:
+            with self.subTest(category=category, previous_count=previous_count):
+                with tempfile.TemporaryDirectory() as folder:
+                    root = pathlib.Path(folder)
+                    self.fixture(root)
+                    config_path = root / "config/sources.json"
+                    config = json.loads(config_path.read_text())
+                    malware = next(
+                        source for source in config["sources"] if source["id"] == "test-malware"
+                    )
+                    malware["maximum_rule_drop_fraction"] = 0.5
+                    config_path.write_text(json.dumps(config))
+
+                    identifier = f"test-{category}"
+                    source = root / ".cache/feeds" / f"{identifier}.txt"
+                    current = source.read_text()
+                    lock_path = root / ".cache/feeds/lock.json"
+                    lock = json.loads(lock_path.read_text())
+                    entry = next(entry for entry in lock["sources"] if entry["id"] == identifier)
+                    historical = current + "".join(
+                        f"old{i}.example.org\n" for i in range(previous_count - 1)
+                    )
+                    source.write_text(historical)
+                    entry["sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+                    lock_path.write_text(json.dumps(lock))
+                    pipeline.build(root)
+                    artifact = root / "output/adguard/combined.txt"
+                    previous = artifact.read_bytes()
+
+                    source.write_text(current)
+                    entry["sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+                    lock_path.write_text(json.dumps(lock))
+                    if accepted:
+                        pipeline.build(root)
+                        self.assertNotIn(b"old0.example.org", artifact.read_bytes())
+                    else:
+                        with self.assertRaisesRegex(
+                            ValueError, f"сокращение источника {identifier}"
+                        ):
+                            pipeline.build(root)
+                        self.assertEqual(artifact.read_bytes(), previous)
 
     def test_exact_allowlist_is_wired_into_actual_filter(self):
         """Разрешающее правило из CSV должно реально попасть в combined.txt рядом с блокирующим правилом."""
