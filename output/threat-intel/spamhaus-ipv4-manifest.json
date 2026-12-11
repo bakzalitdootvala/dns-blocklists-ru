@@ -1,14 +1,14 @@
 {
   "type": "metadata",
-  "timestamp": 1796941604,
+  "timestamp": 1797029804,
   "size": 107180,
   "records": 1757,
   "copyright": "(c) 2026 The Spamhaus Project SLU",
   "terms": "https://www.spamhaus.org/drop/terms/",
-  "source_published_at": "2026-12-10T22:26:44+00:00",
+  "source_published_at": "2026-12-11T22:56:44+00:00",
   "enforcement": "dns_response",
   "network_count": 1756,
   "additional_evidence_records": 1,
-  "artifact_sha256": "3374eee244d94f576c7005997b41ae98fa33ab4e4657d2f89fdfae076cdf9642",
-  "source_sha256": "cf363719a3126b89b8dafacad5af7f1765205f271c2f27d4afb1a8b88fff040b"
+  "artifact_sha256": "4f91601cb3cfce5e98d3842ae114b9fe81b879bb6699b13dfac95c8c56500cdb",
+  "source_sha256": "914ea1301f3e09b8938c045fdda74f56af85e1d2449adb265791e0dffc267ecb"
 }
