@@ -38,7 +38,6 @@ mc.yandex.tm
 mc.yandex.uz
 media.soloway.ru
 nolix.ru
-orderapiserver.info
 pb.soloway.ru
 privacy-cs.mail.ru
 r.mradx.net
@@ -46,11 +45,9 @@ rd.frontend.weborama.fr
 redirect.frontend.weborama.fr
 report.appmetrica.yandex.net
 rtb-moscow.mail.ru
-screenserv.com
 sibtel.adriver.ru
 srwinservice.com
 tag.rutarget.ru
-tg4service.com
 top-fwz1.mail.ru
 wam-google.solution.weborama.fr
 wf.frontend.weborama.fr
