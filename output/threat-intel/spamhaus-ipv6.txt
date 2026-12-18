@@ -1,7 +1,7 @@
 # Source: Spamhaus DROP
 # (c) 2026 The Spamhaus Project SLU
 # Terms: https://www.spamhaus.org/drop/terms/
-# Source timestamp: 1797386204 (2026-12-16T01:56:44+00:00)
+# Source timestamp: 1797596804 (2026-12-18T12:26:44+00:00)
 # Назначение: проверка IP в DNS-ответах; firewall не изменяется.
 2001:43f8:a21::/48
 2001:678:11b8::/48
@@ -69,6 +69,7 @@
 2a0d:e7c7:ffff::/48
 2a0e:b107:1a10::/44
 2a0f:1580::/32
+2a0f:8a40::/29
 2a10:2f01:215::/48
 2a10:9700::/29
 2a11:2081::/32
